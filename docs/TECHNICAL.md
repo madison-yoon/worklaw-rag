@@ -129,3 +129,26 @@ python -m scripts.evaluate
 - 학원 1~5차시 방식의 `RAG_ENGINE=stub` 옵션도 제공한다. 키 없이 전체 흐름을 시연할 수 있고, 근거가 없으면 "찾지 못했습니다"라고 답한다.
 - 더미 데이터 유무는 `POST /api/documents`로 문서를 넣고 삭제하여 검색 결과와 답변이 달라지는지 테스트한다(`test_answer_differs_with_and_without_seed_document`).
 - OpenAI API 사용량·결제 상태·네트워크 상태에 따라 답변 생성이 실패할 수 있다. 실제 검증 시 검증용 OpenAI 키는 인증에는 성공했으나 `insufficient_quota`(크레딧 소진)로 답변 생성이 거부되어, 답변 생성 경로는 실측하지 못했다. 검색·근거 반환·평가·수집·색인은 실제 Atlas에서 검증되었다.
+
+## 10. 실제 실행 결과 기록
+
+아래는 실제 Atlas·API 호출로 확인한 결과다(측정값만 기록).
+
+```
+GET /api/health
+{"status":"ok","vector_db":"MongoDB Atlas Vector Search",
+ "vector_db_connected":true,"indexed_chunks":4742,
+ "vector_index":"vector_index","vector_index_ready":true,
+ "api_key_configured":true,"ready":true}
+
+GET /api/evaluation
+{"questions":5,"top_k":5,"recall_at_k":0.8,"mrr":0.8}
+
+POST /api/documents (upsert) → {"action":"upsert","id":"study-001","indexed":true}
+POST /api/documents (delete) → {"action":"delete","deleted":1}
+
+POST /api/ask (RAG_ENGINE=stub)
+질문: 스터디 모임은 언제 하나요?
+답변: [#1] 스터디 모임 안내 — 스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.
+출처: https://docs.python.org/3/study.html
+```
