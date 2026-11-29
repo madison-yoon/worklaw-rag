@@ -1,3 +1,4 @@
+const FRONTEND_BUILD = "rag-workspace-20261129-02";
 const $ = (selector) => document.querySelector(selector);
 
 const statusPanel = $("#connection-status");
@@ -34,8 +35,19 @@ async function readJson(response) {
 
 async function refreshHealth() {
   try {
-    const response = await fetch("/api/health", { headers: { Accept: "application/json" } });
+    const response = await fetch("/api/health", {
+      cache: "no-store",
+      headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+    });
     const data = await readJson(response);
+
+    if (data.frontend_build !== FRONTEND_BUILD) {
+      setConnectionState(
+        "error",
+        "실행 서버 버전 불일치 · " + String(data.frontend_build || "구버전 API"),
+      );
+      return;
+    }
 
     chunkCount.textContent = Number(data.indexed_chunks || 0).toLocaleString("ko-KR");
     indexState.textContent = data.vector_index_ready ? "준비 완료" : "준비 중";
