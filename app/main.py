@@ -137,6 +137,9 @@ def ask(body: AskRequest):
         except RuntimeError as exc:
             generation_status = "unavailable"
             generation_message = str(exc) if "OPENAI_API_KEY" in str(exc) else "검색은 완료했지만 답변 생성 단계에서 오류가 발생했습니다."
+        except Exception:
+            generation_status = "unavailable"
+            generation_message = "검색은 완료했지만 답변 생성 단계에서 예상하지 못한 오류가 발생했습니다."
 
         return {
             "answer": generated,
