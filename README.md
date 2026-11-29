@@ -38,6 +38,24 @@ OPENAI_API_KEY=<실제 OpenAI API 키>
 
 Atlas 데이터베이스 사용자는 해당 데이터베이스에 읽기·쓰기 권한이 있어야 하며, Atlas Network Access에서 현재 접속 환경의 IP가 허용되어야 합니다. 계정 비밀번호에 특수문자가 있다면 URI 인코딩이 필요합니다.
 
+## 실행 중인 서버 버전 확인
+
+화면이 이전 디자인으로 표시되거나 검색 결과가 답변에 그대로 나오는 경우, 브라우저 캐시뿐 아니라 이전 Uvicorn 프로세스가 계속 실행 중인지 확인해야 합니다. 서버는 시작할 때 Python 모듈을 메모리에 올리므로 Git에서 코드를 내려받은 뒤에는 프로세스를 완전히 재시작해야 합니다.
+
+Windows CMD에서 프로젝트 폴더와 기존 Conda 환경을 확인한 다음 실행합니다.
+
+```cmd
+python -m scripts.diagnose_runtime
+```
+
+진단 결과의 `Expected UI build`와 `Running UI build`가 모두 `rag-workspace-20261129-02`로 일치해야 합니다. 일치하지 않으면 현재 8000번 포트를 점유한 서버가 이 프로젝트의 최신 코드가 아닙니다. 기존 Uvicorn 터미널에서 `Ctrl+C`로 종료하고, 프로젝트 폴더에서 다음 명령으로 다시 실행합니다.
+
+```cmd
+python -m uvicorn app.main:app --reload
+```
+
+서버를 재시작한 뒤 새 CMD 창에서 진단 명령을 다시 실행합니다. `/api/version`에서도 실제 실행 중인 애플리케이션 버전과 프론트엔드 빌드를 확인할 수 있습니다.
+
 ## 실행
 
 ```bash
