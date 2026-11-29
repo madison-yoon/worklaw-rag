@@ -22,6 +22,8 @@ flowchart TD
     U[사용자 질문] --> V[질문 임베딩]
     V --> H[$vectorSearch Top-K]
     G --> H
+    D --> EV[문서 이벤트 API]
+    EV --> E
     H --> R[키워드 재순위화]
     R --> I[검색 문맥 구성]
     I --> J[OpenAI API]
@@ -106,7 +108,17 @@ python -m scripts.evaluate
 
 기존 Conda 환경(Python 3.12 이상)에서 의존성을 설치하고 `.env`에 Atlas URI와 OpenAI 키를 설정한다. `uvicorn app.main:app --reload` 실행 후 웹 화면에서 문서 수집을 수행한다. `/api/health`에서 MongoDB 연결·문서 수·Vector Search 인덱스 준비 상태를 확인한 다음 질문하고 답변·출처를 시연한다.
 
-## 8. 한계
+## 8. 학원 학습 내용 대응
+
+| 학습 요소 | 이 프로젝트의 대응 |
+|---|---|
+| Pydantic 요청·응답 검증 | `AskRequest`, `DocumentEvent` 모델로 입력 검증 |
+| lifespan 외부 클라이언트 관리 | `app/main.py`의 `lifespan`에서 MongoDB 연결·종료 |
+| Swagger API 확인 | `/docs`에서 전체 엔드포인트 제공 |
+| 이벤트 기반 색인 | `POST /api/documents` upsert/delete → 즉시 임베딩·Atlas 갱신 |
+| 검색 → 근거 평가 → 답변 생성 → 출처 | `/api/ask`가 검색 근거와 출처 URL을 함께 반환 |
+
+## 9. 한계
 
 - sitemap과 공식 문서 HTML 구조 변경에 영향을 받는다.
 - 키워드 기반 평가는 의미적 관련성과 답변의 사실성을 완전히 측정하지 못한다.

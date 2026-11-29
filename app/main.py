@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import requests
@@ -9,12 +10,22 @@ from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 
 from app.config import settings
-from app.rag import answer, ingest, retrieve, store, vector_index_status
+from app.rag import answer, embed, ingest, retrieve, store, vector_index_status
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """외부 클라이언트 수명을 앱 수명에 맞춘다."""
+    store()  # MongoDB 연결을 시작할 때 한 번만 연다.
+    yield
+    client = store().database.client
+    client.close()
+
 
 app = FastAPI(
     title="Python Docs RAG",
     description="Python 공식 문서를 MongoDB Atlas Vector Search로 검색하고 근거 기반 답변을 제공합니다.",
-    version="2.0.0",
+    version="3.0.0",
+    lifespan=lifespan,
 )
 static = Path(__file__).resolve().parent.parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")
@@ -23,6 +34,40 @@ app.mount("/static", StaticFiles(directory=static), name="static")
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     top_k: int | None = Field(default=None, ge=1, le=20)
+
+
+class DocumentEvent(BaseModel):
+    id: str = Field(min_length=1, max_length=200)
+    title: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=10, max_length=20000)
+    url: str = Field(min_length=1, max_length=500)
+    action: str = Field(default="upsert", pattern="^(upsert|delete)$")
+
+
+@app.post("/api/documents", status_code=200)
+def document_event(event: DocumentEvent):
+    """문서 쓰기·수정·삭제 이벤트를 받아 Atlas 색인을 즉시 갱신한다."""
+    collection = store()
+    if event.action == "delete":
+        result = collection.delete_one({"_id": event.id})
+        return {"action": "delete", "deleted": result.deleted_count}
+    vector = embed([event.text])[0]
+    collection.update_one(
+        {"_id": event.id},
+        {"$set": {
+            "_id": event.id, "title": event.title, "text": event.text,
+            "url": event.url, "chunk": 0, "embedding": vector,
+        }},
+        upsert=True,
+    )
+    return {"action": "upsert", "id": event.id, "indexed": True}
+
+
+@app.get("/api/evaluation")
+def evaluation():
+    """실측 검색 품질 지표(Recall@K, MRR)를 반환한다."""
+    from scripts.evaluate import evaluate
+    return evaluate()
 
 
 @app.get("/", response_class=HTMLResponse)

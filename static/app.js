@@ -89,3 +89,18 @@ ask.onclick = async () => {
 };
 
 refresh();
+
+async function loadEvaluation() {
+  try {
+    const response = await fetch("/api/evaluation");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "평가 조회 실패");
+    const el = document.querySelector("#eval");
+    if (el) el.textContent = `질문 ${data.questions}개 · Top-${data.top_k} · Recall@${data.top_k} ${data.recall_at_k} · MRR ${data.mrr}`;
+  } catch (error) {
+    const el = document.querySelector("#eval");
+    if (el) el.textContent = error.message;
+  }
+}
+
+loadEvaluation();

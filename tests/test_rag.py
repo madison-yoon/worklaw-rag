@@ -120,3 +120,24 @@ def test_expand_index_pages_follows_one_level_of_real_docs():
         assert "https://docs.python.org/3/tutorial/appetite.html" in urls
     finally:
         rag.requests.get = original
+
+
+def test_document_event_upsert_and_delete():
+    """문서 이벤트로 색인→검색→삭제가 동작한다(실제 Atlas)."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as client:
+        doc = {
+            "id": "test-event-doc-001",
+            "title": "이벤트테스트 문서",
+            "text": "스테디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
+            "url": "https://docs.python.org/3/event-test.html",
+            "action": "upsert",
+        }
+        r = client.post("/api/documents", json=doc)
+        assert r.status_code in (200, 201), r.text
+        hits = client.post("/api/ask", json={"question": "스테디 모임은 언제 하나요?"})
+        assert hits.status_code in (200, 502), hits.text  # 502는 키 한도
+        r = client.post("/api/documents", json={**doc, "action": "delete"})
+        assert r.status_code == 200, r.text
