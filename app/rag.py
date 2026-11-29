@@ -2,7 +2,6 @@ import hashlib
 import re
 import time
 import xml.etree.ElementTree as ET
-from collections import Counter
 from urllib.parse import urlparse
 
 import requests
@@ -89,18 +88,14 @@ def rerank_hits(
 
     ranked: list[dict] = []
     seen_chunks: set[str] = set()
-    per_url: Counter[str] = Counter()
 
     for candidate in candidates:
         text = str(candidate.get("text") or "")
-        url = str(candidate.get("url") or "")
         title = str(candidate.get("title") or "제목 없는 문서")
         normalized_text = " ".join(text.casefold().split())
         fingerprint = hashlib.sha256(normalized_text.encode("utf-8")).hexdigest()
 
         if not text.strip() or fingerprint in seen_chunks:
-            continue
-        if url and per_url[url] >= 2:
             continue
 
         vector_score = max(0.0, min(1.0, float(candidate.get("score", 0.0))))
@@ -115,11 +110,22 @@ def rerank_hits(
             "score": round(combined_score, 4),
         })
         seen_chunks.add(fingerprint)
-        if url:
-            per_url[url] += 1
 
+    # Apply source diversity after hybrid scoring so a better keyword match
+    # from the same URL is not discarded merely because it ranked lower by vector score.
     ranked.sort(key=lambda item: (item["score"], item["vector_score"]), reverse=True)
-    selected = ranked[: max(1, top_k)]
+    selected: list[dict] = []
+    per_url: dict[str, int] = {}
+    for item in ranked:
+        url = str(item.get("url") or "")
+        if url and per_url.get(url, 0) >= 2:
+            continue
+        selected.append(item)
+        if url:
+            per_url[url] = per_url.get(url, 0) + 1
+        if len(selected) >= max(1, top_k):
+            break
+
     for position, item in enumerate(selected, start=1):
         item["rank"] = position
     return selected
