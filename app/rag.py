@@ -328,6 +328,10 @@ def rerank_hits(question: str, hits: list[dict]) -> list[dict]:
                 break
         if len(term) >= 2 and term not in terms:
             terms.append(term)
+    glossary = {"출시": "release", "시기": "release", "버전": "version", "설치": "install", "공식": "official"}
+    for ko, en in glossary.items():
+        if ko in question and en not in terms:
+            terms.append(en)
     reranked: list[dict] = []
     for hit in hits:
         title = str(hit.get("title", "")).lower()
@@ -336,6 +340,9 @@ def rerank_hits(question: str, hits: list[dict]) -> list[dict]:
         title_hits = sum(1 for term in terms if term in title)
         text_hits = sum(1 for term in terms if term in text)
         bonus = title_hits * (0.30 if settings.rag_engine == "stub" else 0.15) + text_hits * 0.01
+        url_lower = str(hit.get("url", "")).lower()
+        if "release" in terms and ("whatsnew" in url_lower or "release" in text):
+            bonus += 0.20
 
         item = dict(hit)
         item["rerank_score"] = round(float(hit.get("score", 0.0)) + bonus, 6)
@@ -358,10 +365,11 @@ def retrieve(question: str, top_k: int | None = None) -> list[dict]:
 
     limit = min(top_k or settings.top_k, count)
     question_vector = embed([question])[0]
-    hits = list(collection.aggregate(vector_search_pipeline(question_vector, limit)))
+    search_limit = max(limit * 6, 30) if settings.rerank_enabled else limit
+    hits = list(collection.aggregate(vector_search_pipeline(question_vector, search_limit)))
     if settings.rerank_enabled:
-        return rerank_hits(question, hits)
-    return hits
+        return rerank_hits(question, hits)[:limit]
+    return hits[:limit]
 
 
 def answer_with_hits(question: str, hits: list[dict], stub: bool = False) -> str:

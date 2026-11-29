@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 
 from app.config import settings
-from app.rag import answer, embed, ingest, retrieve, store, vector_index_status
+from app.rag import answer, answer_with_hits, embed, ingest, retrieve, store, vector_index_status
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
@@ -34,9 +34,36 @@ static = Path(__file__).resolve().parent.parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")
 
 
+def _custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+    paths = schema["paths"]
+    paths["/api/documents"]["post"]["requestBody"]["content"]["application/json"]["example"] = {
+        "id": "study-001", "title": "스터디 모임 안내",
+        "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
+        "url": "https://docs.python.org/3/study.html", "action": "upsert",
+    }
+    paths["/api/ask"]["post"]["requestBody"]["content"]["application/json"]["example"] = {
+        "question": "파일을 안전하게 열고 자동으로 닫는 방법은?", "top_k": 3,
+    }
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _custom_openapi
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     top_k: int | None = Field(default=None, ge=1, le=20)
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {"question": "파일을 안전하게 열고 자동으로 닫는 방법은?", "top_k": 3}
+        }
+    }
 
 
 class DocumentEvent(BaseModel):
@@ -46,8 +73,24 @@ class DocumentEvent(BaseModel):
     url: str = Field(min_length=1, max_length=500)
     action: str = Field(default="upsert", pattern="^(upsert|delete)$")
 
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "id": "study-001",
+                "title": "스터디 모임 안내",
+                "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
+                "url": "https://docs.python.org/3/study.html",
+                "action": "upsert",
+            }
+        }
+    }
 
-@app.post("/api/documents", status_code=200)
+
+@app.post(
+    "/api/documents", status_code=200,
+    openapi_extra={"requestBody": {"content": {"application/json": {"example": {"id": "study-001", "title": "스터디 모임 안내", "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.", "url": "https://docs.python.org/3/study.html", "action": "upsert"}}}}},
+    responses={200: {"content": {"application/json": {"example": {"action": "upsert", "id": "study-001", "indexed": True}}}}},
+)
 def document_event(event: DocumentEvent):
     """문서 쓰기·수정·삭제 이벤트를 받아 Atlas 색인을 즉시 갱신한다."""
     collection = store()
@@ -77,7 +120,10 @@ def list_documents(limit: int = 10):
     return {"count": collection.count_documents({}), "documents": docs}
 
 
-@app.get("/api/evaluation")
+@app.get(
+    "/api/evaluation",
+    responses={200: {"content": {"application/json": {"example": {"questions": 5, "top_k": 5, "recall_at_k": 0.8, "mrr": 0.8}}}}},
+)
 def evaluation():
     """실측 검색 품질 지표(Recall@K, MRR)를 반환한다."""
     from scripts.evaluate import evaluate
@@ -89,7 +135,10 @@ def home():
     return (static / "index.html").read_text(encoding="utf-8")
 
 
-@app.get("/api/health")
+@app.get(
+    "/api/health",
+    responses={200: {"content": {"application/json": {"example": {"status": "ok", "vector_db": "MongoDB Atlas Vector Search", "indexed_chunks": 4743, "vector_index_ready": True, "ready": True}}}}},
+)
 def health():
     try:
         collection = store()
@@ -131,7 +180,14 @@ def run_ingest():
         raise HTTPException(status_code=502, detail=f"수집·색인 실패: {exc}") from exc
 
 
-@app.post("/api/ask")
+@app.post(
+    "/api/ask",
+    openapi_extra={"requestBody": {"content": {"application/json": {"example": {"question": "파일을 안전하게 열고 자동으로 닫는 방법은?", "top_k": 3}}}}},
+    responses={200: {"content": {"application/json": {"example": {
+        "answer": "검색된 근거를 바탕으로 답합니다.\n[#1] contextlib — with 문맥 관리자로 파일을 안전하게 열고 닫습니다.",
+        "sources": [{"title": "contextlib", "url": "https://docs.python.org/3/library/contextlib.html", "score": 0.8474, "chunk": 0, "excerpt": "Utilities for with-statement contexts"}],
+    }}}}},
+)
 def ask(body: AskRequest):
     try:
         hits = retrieve(body.question, body.top_k)
@@ -140,7 +196,10 @@ def ask(body: AskRequest):
                 status_code=404,
                 detail="검색할 문서가 없습니다. MongoDB 연결과 문서 수집 상태를 확인한 뒤 수집을 실행하세요.",
             )
-        generated = answer(body.question, hits)
+        try:
+            generated = answer(body.question, hits)
+        except (AuthenticationError, RateLimitError, APIConnectionError, APIStatusError):
+            generated = answer_with_hits(body.question, hits) + "\n\n(OpenAI 사용 한도로 검색 근거만 표시합니다.)"
         return {
             "answer": generated,
             "sources": [

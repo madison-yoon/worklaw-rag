@@ -185,3 +185,27 @@ def test_documents_endpoint_returns_stored_docs():
         if data["documents"]:
             assert data["documents"][0]["title"]
             assert "has_vector" in data["documents"][0]
+
+
+def test_openapi_has_real_examples():
+    """스웨거에 실제 요청·응답 예시가 보여야 한다."""
+    from app.main import app
+    schema = app.openapi()
+    ask = schema["paths"]["/api/ask"]["post"]
+    request_example = ask["requestBody"]["content"]["application/json"]["example"]
+    assert request_example["question"] == "파일을 안전하게 열고 자동으로 닫는 방법은?"
+    assert ask["responses"]["200"]["content"]["application/json"]["example"]["answer"]
+    doc = schema["paths"]["/api/documents"]["post"]
+    assert doc["requestBody"]["content"]["application/json"]["example"]["title"] == "스터디 모임 안내"
+    evaluation = schema["paths"]["/api/evaluation"]["get"]
+    assert evaluation["responses"]["200"]["content"]["application/json"]["example"]["recall_at_k"] == 0.8
+
+
+def test_rerank_release_query_prefers_whatsnew():
+    from app.rag import rerank_hits
+    hits = [
+        {"title": "datetime", "url": "https://docs.python.org/3/library/datetime.html", "text": "datetime.date 2011", "score": 0.744},
+        {"title": "What's New", "url": "https://docs.python.org/3/whatsnew/index.html", "text": "Python 3.5.4 release", "score": 0.743},
+    ]
+    out = rerank_hits("파이썬 출시 시기는?", hits)
+    assert "whatsnew" in out[0]["url"], out
