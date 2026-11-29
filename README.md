@@ -25,15 +25,17 @@ pip install -r requirements.txt
 test -f .env || cp .env.example .env
 ```
 
-기존 `.env`가 있다면 덮어쓰지 말고 아래 MongoDB 항목만 추가하거나 수정합니다. 실제 MongoDB 비밀번호와 OpenAI 키는 GitHub에 올리지 않습니다.
+실제 MongoDB 비밀번호와 OpenAI 키는 GitHub에 올리지 않습니다.
 
 ```dotenv
-MONGODB_URI=mongodb+srv://<db_username>:<db_password>@worklaw-rag.vcgem0k.mongodb.net/?retryWrites=true&w=majority
+OPENAI_API_KEY=<키모음 페이지의 OpenAI 키>
+OPENAI_MODEL=gpt-4o-mini
+MONGODB_URI=mongodb+srv://<사용자>:<비밀번호>@worklaw-rag.vcgem0k.mongodb.net/?retryWrites=true&w=majority
 MONGODB_DATABASE=worklaw_rag
 MONGODB_COLLECTION=documents
 MONGODB_VECTOR_INDEX=vector_index
 MONGODB_VECTOR_FIELD=embedding
-OPENAI_API_KEY=<실제 OpenAI API 키>
+RERANK_ENABLED=true
 ```
 
 Atlas 데이터베이스 사용자는 해당 데이터베이스에 읽기·쓰기 권한이 있어야 하며, Atlas Network Access에서 현재 접속 환경의 IP가 허용되어야 합니다. 계정 비밀번호에 특수문자가 있다면 URI 인코딩이 필요합니다.
@@ -45,8 +47,8 @@ uvicorn app.main:app --reload
 ```
 
 - 웹 화면: http://127.0.0.1:8000
-- Swagger: http://127.0.0.1:8000/docs
 - 상태 확인: http://127.0.0.1:8000/api/health
+- Swagger 문서: http://127.0.0.1:8000/docs
 
 웹 화면에서 **공식 문서 수집 및 색인**을 실행합니다. 첫 실행은 임베딩 모델 다운로드와 Atlas Vector Search 인덱스 생성으로 시간이 걸릴 수 있습니다. 인덱스가 준비된 뒤 질문을 입력하면 검색 결과와 출처가 표시됩니다.
 
@@ -64,13 +66,23 @@ uvicorn app.main:app --reload
 
 ## 파이프라인
 
-Python 공식 sitemap → HTML 수집 → 본문 정제 → 900자 청킹 / 150자 오버랩 → Sentence Transformers 임베딩 → MongoDB 문서 저장 → 질문 임베딩 → Atlas `$vectorSearch` Top-K 검색 → OpenAI 답변 생성 → 출처 URL·유사도 표시.
+Python 공식 sitemap → HTML 수집 → 본문 정제 → 900자 청킹 / 150자 오버랩 → Sentence Transformers 임베딩 → MongoDB 문서 저장 → 질문 임베딩 → Atlas `$vectorSearch` Top-K 검색 → 키워드 재순위화 → OpenAI 답변 생성 → 출처 URL·유사도 표시.
 
 문서 ID는 원문 URL과 청크 순번의 SHA-256 값으로 생성하고 upsert해 동일 문서를 다시 수집해도 중복 삽입을 방지합니다.
 
-## 평가
+## 평가와 개선
 
-`python -m scripts.evaluate`로 Recall@K와 MRR을 계산합니다. 평가 질문과 기대 키워드는 `data/evaluation/questions.json`에 별도로 관리합니다. 검색 품질 개선 전후 점수는 실제 MongoDB 색인과 평가 실행 결과를 기록하며, 실행하지 않은 수치는 기입하지 않습니다.
+`python -m scripts.evaluate`로 Recall@K와 MRR을 계산합니다. 평가 질문과 기대 키워드는 `data/evaluation/questions.json`에 별도로 관리합니다.
+
+개선 1회로 질문 키워드 기반 재순위화를 추가했습니다(`app/rag.py`의 `rerank_hits`). `RERANK_ENABLED=false`로 설정하면 기존 벡터 검색 순서를 그대로 사용합니다. 자세한 설계와 측정 결과는 `docs/TECHNICAL.md`에 정리합니다.
+
+## 테스트
+
+```bash
+pytest -q
+```
+
+청킹 경계, Atlas 인덱스 정의, 검색 집계 파이프라인, 재순위화 동작을 검증합니다.
 
 ## 주요 API
 

@@ -26,6 +26,7 @@ class Settings:
     )
     timeout: int = int(os.getenv("REQUEST_TIMEOUT", "20"))
     mongo_timeout_ms: int = int(os.getenv("MONGODB_TIMEOUT_MS", "10000"))
+    rerank_enabled: bool = os.getenv("RERANK_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 
 
 settings = Settings()

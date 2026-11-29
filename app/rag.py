@@ -261,6 +261,33 @@ def vector_search_pipeline(question_vector: list[float], top_k: int) -> list[dic
     ]
 
 
+def rerank_hits(question: str, hits: list[dict]) -> list[dict]:
+    """질문의 키워드가 제목·본문에 있으면 순위를 보정한다(원본 리스트 비변경)."""
+    raw_terms = [term.lower() for term in question.split() if len(term) >= 2]
+    terms: list[str] = []
+    for term in raw_terms:
+        for particle in ("로", "을", "는", "이", "와", "의", "에", "에서", "와의"):
+            if term.endswith(particle) and len(term) > len(particle):
+                term = term[: -len(particle)]
+                break
+        if len(term) >= 2 and term not in terms:
+            terms.append(term)
+    reranked: list[dict] = []
+    for hit in hits:
+        title = str(hit.get("title", "")).lower()
+        text = str(hit.get("text", "")).lower()
+
+        title_hits = sum(1 for term in terms if term in title)
+        text_hits = sum(1 for term in terms if term in text)
+        bonus = title_hits * 0.15 + text_hits * 0.01
+
+        item = dict(hit)
+        item["rerank_score"] = round(float(hit.get("score", 0.0)) + bonus, 6)
+        reranked.append(item)
+
+    return sorted(reranked, key=lambda item: item["rerank_score"], reverse=True)
+
+
 def retrieve(question: str, top_k: int | None = None) -> list[dict]:
     collection = store()
     count = collection.count_documents({})
@@ -275,7 +302,8 @@ def retrieve(question: str, top_k: int | None = None) -> list[dict]:
 
     limit = min(top_k or settings.top_k, count)
     question_vector = embed([question])[0]
-    return list(collection.aggregate(vector_search_pipeline(question_vector, limit)))
+    hits = list(collection.aggregate(vector_search_pipeline(question_vector, limit)))
+    return rerank_hits(question, hits) if settings.rerank_enabled else hits
 
 
 def answer(question: str, hits: list[dict]) -> str:

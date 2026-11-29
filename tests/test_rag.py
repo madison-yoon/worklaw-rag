@@ -41,3 +41,20 @@ def test_vector_search_pipeline_uses_atlas_vector_search():
     assert stage["numCandidates"] == 100
     assert stage["limit"] == 5
     assert pipeline[1]["$project"]["score"] == {"$meta": "vectorSearchScore"}
+
+
+def test_rerank_hits_prefers_title_keyword_match():
+    from app.rag import rerank_hits
+    hits = [
+        {"title": "A", "text": "enumerate unrelated", "score": 0.90},
+        {"title": "enumerate", "text": "loop with index", "score": 0.80},
+    ]
+    result = rerank_hits("enumerate로 인덱스를 얻으려면?", hits)
+    assert result[0]["title"] == "enumerate"
+    assert result[0]["rerank_score"] > result[1]["rerank_score"]
+    assert hits[0]["title"] == "A"
+
+
+def test_rerank_hits_empty_list():
+    from app.rag import rerank_hits
+    assert rerank_hits("질문", []) == []
