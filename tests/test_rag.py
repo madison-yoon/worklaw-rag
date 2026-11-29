@@ -58,3 +58,65 @@ def test_rerank_hits_prefers_title_keyword_match():
 def test_rerank_hits_empty_list():
     from app.rag import rerank_hits
     assert rerank_hits("질문", []) == []
+
+
+def test_expand_index_pages_extracts_docs_links():
+    from app.rag import expand_index_pages
+    import app.rag as rag
+
+    class FakeResponse:
+        def __init__(self, text):
+            self.text = text
+        def raise_for_status(self):
+            pass
+
+    html = '<html><body><a href="tutorial/index.html">튜토리얼</a><a href="library/stdtypes.html">자료형</a><a href="https://docs.python.org/3/genindex.html">색인</a><a href="#anchor">앵커</a></body></html>'
+    pages = {"https://docs.python.org/3/contents.html": html}
+    original_get = rag.requests.get
+    rag.requests.get = lambda url, **kw: FakeResponse(pages.get(url, ""))
+    try:
+        urls = expand_index_pages(["https://docs.python.org/3/contents.html"], max_pages=10)
+        assert urls == [
+            "https://docs.python.org/3/library/stdtypes.html",
+            "https://docs.python.org/3/tutorial/index.html",
+            "https://docs.python.org/3/genindex.html",
+        ]
+    finally:
+        rag.requests.get = original_get
+
+
+def test_prioritize_docs_urls():
+    from app.rag import prioritize_docs_urls
+    urls = [
+        "https://docs.python.org/3.11/license.html",
+        "https://docs.python.org/3.11/tutorial/index.html",
+        "https://docs.python.org/3.11/library/stdtypes.html",
+        "https://docs.python.org/3.11/genindex.html",
+    ]
+    result = prioritize_docs_urls(urls, 2)
+    assert result == [
+        "https://docs.python.org/3.11/library/stdtypes.html",
+        "https://docs.python.org/3.11/tutorial/index.html",
+    ]
+
+
+def test_expand_index_pages_follows_one_level_of_real_docs():
+    from app.rag import expand_index_pages
+    import app.rag as rag
+
+    class R:
+        def __init__(self, text): self.text = text
+        def raise_for_status(self): pass
+
+    pages = {
+        "https://docs.python.org/3/contents.html": '<a href="tutorial/index.html">튜토리얼</a>',
+        "https://docs.python.org/3/tutorial/index.html": '<a href="loop.html">반복문</a><a href="appetite.html">맛보기</a>',
+    }
+    original = rag.requests.get
+    rag.requests.get = lambda url, **kw: R(pages.get(url, ""))
+    try:
+        urls = expand_index_pages(["https://docs.python.org/3/contents.html"], 10)
+        assert "https://docs.python.org/3/tutorial/loop.html" in urls
+        assert "https://docs.python.org/3/tutorial/appetite.html" in urls
+    finally:
+        rag.requests.get = original

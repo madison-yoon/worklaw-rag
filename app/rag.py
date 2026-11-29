@@ -1,7 +1,7 @@
 import hashlib
 import time
 import xml.etree.ElementTree as ET
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -142,12 +142,68 @@ def discover_urls() -> list[str]:
             )
         urls = nested_urls
 
-    return [
+    allowed = [
         url for url in urls
         if urlparse(url).scheme == "https"
         and urlparse(url).netloc == "docs.python.org"
     ][: settings.max_pages]
+    return expand_index_pages(allowed, settings.max_pages)
 
+
+def prioritize_docs_urls(urls: list[str], max_pages: int) -> list[str]:
+    """튜토리얼·라이브러리 문서를 먼저, 색인·라이선스 페이지는 뒤로."""
+    def priority(url: str) -> tuple[int, str]:
+        path = urlparse(url).path
+        if ("/tutorial/" in path or "/library/" in path) and not path.endswith("/index.html"):
+            return (0, url)
+        if "/tutorial/" in path or "/library/" in path:
+            return (1, url)
+        if "/howto/" in path or "/reference/" in path:
+            return (2, url)
+        return (3, url)
+    return sorted(urls, key=priority)[:max_pages]
+
+
+def _links_from(url: str) -> list[str]:
+    """페이지에서 같은 도메인의 문서 링크를 뽑는다."""
+    try:
+        response = requests.get(url, timeout=settings.timeout)
+        response.raise_for_status()
+    except requests.RequestException:
+        return []
+    soup = BeautifulSoup(response.text, "html.parser")
+    links: list[str] = []
+    for anchor in soup.select("a[href]"):
+        href = anchor["href"].split("#", 1)[0]
+        if not href or href.startswith(("javascript:", "mailto:")):
+            continue
+        candidate = urljoin(url, href)
+        parsed = urlparse(candidate)
+        if (parsed.scheme == "https" and parsed.netloc == "docs.python.org"
+                and parsed.path.endswith(".html")):
+            links.append(candidate)
+    return links
+
+
+def expand_index_pages(index_urls: list[str], max_pages: int) -> list[str]:
+    """버전 루트·목차 페이지에서 실제 문서 링크를 두 단계까지 찾는다."""
+    seen: set[str] = set()
+    found: list[str] = []
+    for url in index_urls:
+        for candidate in _links_from(url):
+            if candidate not in seen:
+                seen.add(candidate)
+                found.append(candidate)
+
+    extra: list[str] = []
+    for url in found:
+        if len(seen) >= max_pages * 3:
+            break
+        for candidate in _links_from(url):
+            if candidate not in seen:
+                seen.add(candidate)
+                extra.append(candidate)
+    return prioritize_docs_urls(found + extra, max_pages)
 
 def read_page(url: str) -> dict | None:
     response = requests.get(
