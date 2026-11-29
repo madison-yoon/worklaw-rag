@@ -125,3 +125,31 @@ def test_extract_page_decodes_utf8_and_removes_sphinx_controls():
     assert "What’s New" in page["text"]
     assert "¶" not in page["text"]
     assert "Navigation should disappear" not in page["text"]
+
+
+def test_source_limit_is_applied_after_hybrid_scoring():
+    candidates = [
+        {
+            "url": "https://docs.python.org/3/a.html",
+            "title": "History",
+            "text": "Python was created in the early 1990s.",
+            "score": 0.99,
+        },
+        {
+            "url": "https://docs.python.org/3/a.html",
+            "title": "Coroutines",
+            "text": "An async function can await a coroutine.",
+            "score": 0.80,
+        },
+        {
+            "url": "https://docs.python.org/3/a.html",
+            "title": "Async execution",
+            "text": "Use await inside an async function to suspend a coroutine.",
+            "score": 0.90,
+        },
+    ]
+
+    ranked = rerank_hits("async await coroutine", candidates, top_k=2)
+
+    assert len(ranked) == 2
+    assert all("async" in hit["text"].lower() for hit in ranked)
