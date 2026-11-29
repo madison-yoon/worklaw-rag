@@ -350,7 +350,7 @@ ingestButton.addEventListener("click", async () => {
     const indexReady = Boolean(data.vector_index?.queryable);
     setConnectionState(
       indexReady ? "ready" : "warning",
-      "수집 완료 · " + Number(data.chunks_indexed || 0).toLocaleString("ko-KR") + "개 청크",
+      "수집 완료 · " + Number(data.chunks_indexed || 0).toLocaleString("ko-KR") + "개 청크 · 오래된 " + Number(data.stale_chunks_deleted || 0).toLocaleString("ko-KR") + "개 정리",
     );
   } catch (error) {
     setConnectionState("error", error.message);
