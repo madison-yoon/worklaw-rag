@@ -82,3 +82,25 @@ def test_ask_keeps_sources_when_generation_raises_unexpected_error(monkeypatch):
     assert payload["generation_status"] == "unavailable"
     assert "예상하지 못한 오류" in payload["generation_message"]
     assert payload["sources"][0]["url"] == hit["url"]
+
+
+def test_home_serves_new_workspace_without_html_cache():
+    response = TestClient(main.app).get("/")
+
+    assert response.status_code == 200
+    assert "DOCSLAB" in response.text
+    assert "DOCUMENT Q&A" in response.text
+    assert "문서 검색하기" in response.text
+    assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate, max-age=0"
+    assert response.headers["x-worklaw-rag-build"] == main.FRONTEND_BUILD
+
+
+def test_version_endpoint_identifies_expected_runtime_build():
+    response = TestClient(main.app).get("/api/version")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["service"] == "worklaw-rag"
+    assert payload["application_version"] == "2.2.0"
+    assert payload["frontend_build"] == main.FRONTEND_BUILD
+    assert payload["generation_failure_mode"] == "sources-preserved-answer-null"
