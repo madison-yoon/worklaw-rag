@@ -11,11 +11,10 @@ from openai import OpenAI
 from pymongo import MongoClient, UpdateOne
 from pymongo.collection import Collection
 from pymongo.operations import SearchIndexModel
-from sentence_transformers import SentenceTransformer
 
 from app.config import settings
 
-_model: SentenceTransformer | None = None
+_model = None
 _mongo_client: MongoClient | None = None
 _collection: Collection | None = None
 
@@ -129,6 +128,8 @@ def rerank_hits(
 def embed(texts: list[str]) -> list[list[float]]:
     global _model
     if _model is None:
+        from sentence_transformers import SentenceTransformer
+
         _model = SentenceTransformer(settings.embedding_model)
     vectors = _model.encode(
         texts,
