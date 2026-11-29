@@ -141,3 +141,11 @@ def test_document_event_upsert_and_delete():
         assert hits.status_code in (200, 502), hits.text  # 502는 키 한도
         r = client.post("/api/documents", json={**doc, "action": "delete"})
         assert r.status_code == 200, r.text
+
+
+def test_stub_answer_uses_context_and_abstains():
+    from app.rag import answer_with_hits
+    hits = [{"title": "스터디 모임", "url": "https://docs.python.org/3/study.html", "text": "매주 목요일 저녁 7시, 302호에서 열립니다.", "score": 0.9}]
+    out = answer_with_hits("스터디 모임은 언제 하나요?", hits, stub=True)
+    assert "목요일" in out and "302호" in out and "[#1]" in out
+    assert "찾지 못했습니다" in answer_with_hits("우주 exogenous", [], stub=True)

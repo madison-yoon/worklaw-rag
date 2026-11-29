@@ -335,7 +335,7 @@ def rerank_hits(question: str, hits: list[dict]) -> list[dict]:
 
         title_hits = sum(1 for term in terms if term in title)
         text_hits = sum(1 for term in terms if term in text)
-        bonus = title_hits * 0.15 + text_hits * 0.01
+        bonus = title_hits * (0.30 if settings.rag_engine == "stub" else 0.15) + text_hits * 0.01
 
         item = dict(hit)
         item["rerank_score"] = round(float(hit.get("score", 0.0)) + bonus, 6)
@@ -359,10 +359,25 @@ def retrieve(question: str, top_k: int | None = None) -> list[dict]:
     limit = min(top_k or settings.top_k, count)
     question_vector = embed([question])[0]
     hits = list(collection.aggregate(vector_search_pipeline(question_vector, limit)))
-    return rerank_hits(question, hits) if settings.rerank_enabled else hits
+    if settings.rerank_enabled:
+        return rerank_hits(question, hits)
+    return hits
+
+
+def answer_with_hits(question: str, hits: list[dict], stub: bool = False) -> str:
+    """스텁 엔진: 검색 근거만으로 답한다(학원 1~5차시 방식)."""
+    if not hits:
+        return "찾지 못했습니다. 질문과 관련된 근거가 검색되지 않았습니다."
+    lines = [
+        f"[#{index + 1}] {hit['title']} — {hit['text'][:220]}"
+        for index, hit in enumerate(hits)
+    ]
+    return "검색된 근거를 바탕으로 답합니다.\n" + "\n".join(lines)
 
 
 def answer(question: str, hits: list[dict]) -> str:
+    if settings.rag_engine == "stub":
+        return answer_with_hits(question, hits, stub=True)
     if not settings.api_key:
         raise RuntimeError("OPENAI_API_KEY가 .env에 설정되지 않았습니다.")
 
