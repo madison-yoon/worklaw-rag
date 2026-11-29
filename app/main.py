@@ -41,9 +41,9 @@ def _custom_openapi():
     schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
     paths = schema["paths"]
     paths["/api/documents"]["post"]["requestBody"]["content"]["application/json"]["example"] = {
-        "id": "study-001", "title": "스터디 모임 안내",
-        "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
-        "url": "https://docs.python.org/3/study.html", "action": "upsert",
+        "id": "python-3-11-release", "title": "What's New In Python 3.11",
+        "text": "Python 3.11 was released on October 24, 2022.",
+        "url": "https://docs.python.org/3.11/whatsnew/3.11.html", "action": "upsert",
     }
     paths["/api/ask"]["post"]["requestBody"]["content"]["application/json"]["example"] = {
         "question": "파일을 안전하게 열고 자동으로 닫는 방법은?", "top_k": 3,
@@ -76,10 +76,10 @@ class DocumentEvent(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "id": "study-001",
-                "title": "스터디 모임 안내",
-                "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
-                "url": "https://docs.python.org/3/study.html",
+                "id": "python-3-11-release",
+                "title": "What's New In Python 3.11",
+                "text": "Python 3.11 was released on October 24, 2022.",
+                "url": "https://docs.python.org/3.11/whatsnew/3.11.html",
                 "action": "upsert",
             }
         }
@@ -88,8 +88,8 @@ class DocumentEvent(BaseModel):
 
 @app.post(
     "/api/documents", status_code=200,
-    openapi_extra={"requestBody": {"content": {"application/json": {"example": {"id": "study-001", "title": "스터디 모임 안내", "text": "스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.", "url": "https://docs.python.org/3/study.html", "action": "upsert"}}}}},
-    responses={200: {"content": {"application/json": {"example": {"action": "upsert", "id": "study-001", "indexed": True}}}}},
+    openapi_extra={"requestBody": {"content": {"application/json": {"example": {"id": "python-3-11-release", "title": "What's New In Python 3.11", "text": "Python 3.11 was released on October 24, 2022.", "url": "https://docs.python.org/3.11/whatsnew/3.11.html", "action": "upsert"}}}}},
+    responses={200: {"content": {"application/json": {"example": {"action": "upsert", "id": "python-3-11-release", "indexed": True}}}}},
 )
 def document_event(event: DocumentEvent):
     """문서 쓰기·수정·삭제 이벤트를 받아 Atlas 색인을 즉시 갱신한다."""

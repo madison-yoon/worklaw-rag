@@ -144,11 +144,11 @@ GET /api/health
 GET /api/evaluation
 {"questions":5,"top_k":5,"recall_at_k":0.8,"mrr":0.8}
 
-POST /api/documents (upsert) → {"action":"upsert","id":"study-001","indexed":true}
+POST /api/documents (upsert) → {"action":"upsert","id":"python-3-11-release","indexed":true}
 POST /api/documents (delete) → {"action":"delete","deleted":1}
 
 POST /api/ask (RAG_ENGINE=stub)
-질문: 스터디 모임은 언제 하나요?
-답변: [#1] 스터디 모임 안내 — 스터디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.
-출처: https://docs.python.org/3/study.html
+질문: 파이썬 출시 시기
+답변: [#1] What's New In Python 3.11 — Python 3.11 was released on October 24, 2022.
+출처: https://docs.python.org/3.11/whatsnew/3.11.html
 ```

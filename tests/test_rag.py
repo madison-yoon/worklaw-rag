@@ -131,7 +131,7 @@ def test_document_event_upsert_and_delete():
         doc = {
             "id": "test-event-doc-001",
             "title": "이벤트테스트 문서",
-            "text": "스테디 모임은 매주 목요일 저녁 7시, 302호에서 열립니다.",
+            "text": "Python 3.11 was released on October 24, 2022.",
             "url": "https://docs.python.org/3/event-test.html",
             "action": "upsert",
         }
@@ -145,9 +145,9 @@ def test_document_event_upsert_and_delete():
 
 def test_stub_answer_uses_context_and_abstains():
     from app.rag import answer_with_hits
-    hits = [{"title": "스터디 모임", "url": "https://docs.python.org/3/study.html", "text": "매주 목요일 저녁 7시, 302호에서 열립니다.", "score": 0.9}]
-    out = answer_with_hits("스터디 모임은 언제 하나요?", hits, stub=True)
-    assert "목요일" in out and "302호" in out and "[#1]" in out
+    hits = [{"title": "What's New In Python 3.11", "url": "https://docs.python.org/3.11/whatsnew/3.11.html", "text": "Python 3.11 was released on October 24, 2022.", "score": 0.9}]
+    out = answer_with_hits("파이썬 출시 시기는?", hits, stub=True)
+    assert "2022" in out and "[#1]" in out
     assert "찾지 못했습니다" in answer_with_hits("우주 exogenous", [], stub=True)
 
 
@@ -161,11 +161,11 @@ def test_real_answer_path_uses_openai_when_configured():
 def test_answer_differs_with_and_without_seed_document():
     """더미 데이터를 넣은 경우와 안 넣은 경우 결과가 달라야 한다."""
     from app.rag import answer_with_hits
-    seed = {"title": "스터디 모임 안내", "url": "https://docs.python.org/3/study.html",
-            "text": "매주 목요일 저녁 7시, 302호에서 열립니다.", "score": 0.9}
-    with_seed = answer_with_hits("스터디 모임은 언제?", [seed], stub=True)
-    without_seed = answer_with_hits("스터디 모임은 언제?", [], stub=True)
-    assert "302호" in with_seed
+    seed = {"title": "What's New In Python 3.11", "url": "https://docs.python.org/3.11/whatsnew/3.11.html",
+            "text": "Python 3.11 was released on October 24, 2022.", "score": 0.9}
+    with_seed = answer_with_hits("파이썬 출시 시기?", [seed], stub=True)
+    without_seed = answer_with_hits("파이썬 출시 시기?", [], stub=True)
+    assert "2022" in with_seed
     assert "찾지 못했습니다" in without_seed
     assert with_seed != without_seed
 
@@ -196,7 +196,7 @@ def test_openapi_has_real_examples():
     assert request_example["question"] == "파일을 안전하게 열고 자동으로 닫는 방법은?"
     assert ask["responses"]["200"]["content"]["application/json"]["example"]["answer"]
     doc = schema["paths"]["/api/documents"]["post"]
-    assert doc["requestBody"]["content"]["application/json"]["example"]["title"] == "스터디 모임 안내"
+    assert doc["requestBody"]["content"]["application/json"]["example"]["title"] == "What's New In Python 3.11"
     evaluation = schema["paths"]["/api/evaluation"]["get"]
     assert evaluation["responses"]["200"]["content"]["application/json"]["example"]["recall_at_k"] == 0.8
 
