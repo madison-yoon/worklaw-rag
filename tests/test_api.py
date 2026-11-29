@@ -88,7 +88,7 @@ def test_home_serves_new_workspace_without_html_cache():
     response = TestClient(main.app).get("/")
 
     assert response.status_code == 200
-    assert "DOCSLAB" in response.text
+    assert "DOCS<span>LAB</span>" in response.text
     assert "DOCUMENT Q&A" in response.text
     assert "문서 검색하기" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate, max-age=0"
