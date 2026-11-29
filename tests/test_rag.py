@@ -149,3 +149,22 @@ def test_stub_answer_uses_context_and_abstains():
     out = answer_with_hits("스터디 모임은 언제 하나요?", hits, stub=True)
     assert "목요일" in out and "302호" in out and "[#1]" in out
     assert "찾지 못했습니다" in answer_with_hits("우주 exogenous", [], stub=True)
+
+
+def test_real_answer_path_uses_openai_when_configured():
+    """실제 엔진도 근거가 없으면 지어내지 않고 abstain한다."""
+    from app.rag import answer
+    out = answer("관련 없는 질문", [], engine="openai")
+    assert "찾지 못했습니다" in out
+
+
+def test_answer_differs_with_and_without_seed_document():
+    """더미 데이터를 넣은 경우와 안 넣은 경우 결과가 달라야 한다."""
+    from app.rag import answer_with_hits
+    seed = {"title": "스터디 모임 안내", "url": "https://docs.python.org/3/study.html",
+            "text": "매주 목요일 저녁 7시, 302호에서 열립니다.", "score": 0.9}
+    with_seed = answer_with_hits("스터디 모임은 언제?", [seed], stub=True)
+    without_seed = answer_with_hits("스터디 모임은 언제?", [], stub=True)
+    assert "302호" in with_seed
+    assert "찾지 못했습니다" in without_seed
+    assert with_seed != without_seed

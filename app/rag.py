@@ -375,9 +375,12 @@ def answer_with_hits(question: str, hits: list[dict], stub: bool = False) -> str
     return "검색된 근거를 바탕으로 답합니다.\n" + "\n".join(lines)
 
 
-def answer(question: str, hits: list[dict]) -> str:
-    if settings.rag_engine == "stub":
+def answer(question: str, hits: list[dict], engine: str | None = None) -> str:
+    mode = engine or settings.rag_engine
+    if mode == "stub":
         return answer_with_hits(question, hits, stub=True)
+    if not hits:
+        return "찾지 못했습니다. 질문과 관련된 근거가 검색되지 않았습니다."
     if not settings.api_key:
         raise RuntimeError("OPENAI_API_KEY가 .env에 설정되지 않았습니다.")
 
