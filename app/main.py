@@ -11,10 +11,13 @@ from pymongo.errors import PyMongoError
 from app.config import settings
 from app.rag import answer, ingest, retrieve, store, vector_index_status
 
+APP_VERSION = "2.2.0"
+FRONTEND_BUILD = "rag-workspace-20261129-02"
+
 app = FastAPI(
     title="Python Docs RAG",
     description="Python 공식 문서를 MongoDB Atlas Vector Search로 검색하고 근거 기반 답변을 제공합니다.",
-    version="2.1.0",
+    version=APP_VERSION,
 )
 static = Path(__file__).resolve().parent.parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")
@@ -27,7 +30,26 @@ class AskRequest(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return (static / "index.html").read_text(encoding="utf-8")
+    response = HTMLResponse(
+        content=(static / "index.html").read_text(encoding="utf-8"),
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Worklaw-RAG-Build": FRONTEND_BUILD,
+        },
+    )
+    return response
+
+
+@app.get("/api/version")
+def version():
+    return {
+        "service": "worklaw-rag",
+        "application_version": APP_VERSION,
+        "frontend_build": FRONTEND_BUILD,
+        "retrieval_pipeline": "atlas-vector-search+keyword-reranking",
+        "generation_failure_mode": "sources-preserved-answer-null",
+    }
 
 
 @app.get("/api/health")
@@ -49,6 +71,8 @@ def health():
         ready = bool(database_ready and index_ready and settings.api_key)
         return {
             "status": "ready" if ready else "degraded",
+            "application_version": APP_VERSION,
+            "frontend_build": FRONTEND_BUILD,
             "vector_db": "MongoDB Atlas Vector Search",
             "vector_db_connected": True,
             "indexed_chunks": count,
@@ -61,6 +85,8 @@ def health():
     except Exception as exc:
         return {
             "status": "unavailable",
+            "application_version": APP_VERSION,
+            "frontend_build": FRONTEND_BUILD,
             "vector_db": "MongoDB Atlas Vector Search",
             "vector_db_connected": False,
             "indexed_chunks": 0,
