@@ -280,9 +280,21 @@ def read_page(url: str) -> dict | None:
     return extract_page(url, response.content)
 
 
+def remove_stale_chunks(collection: Collection, page_chunk_counts: dict[str, int]) -> int:
+    deleted = 0
+    for url, current_chunk_count in page_chunk_counts.items():
+        result = collection.delete_many({
+            "url": url,
+            "chunk": {"$gte": current_chunk_count},
+        })
+        deleted += result.deleted_count
+    return deleted
+
+
 def ingest() -> dict:
     urls = discover_urls()
     pending: list[dict] = []
+    page_chunk_counts: dict[str, int] = {}
     fetched = 0
     failed = 0
 
@@ -292,7 +304,9 @@ def ingest() -> dict:
             if not page:
                 continue
             fetched += 1
-            for index, part in enumerate(chunks(page["text"])):
+            page_chunks = chunks(page["text"])
+            page_chunk_counts[url] = len(page_chunks)
+            for index, part in enumerate(page_chunks):
                 document_id = hashlib.sha256(f"{url}#{index}".encode("utf-8")).hexdigest()
                 pending.append({
                     "_id": document_id,
@@ -333,6 +347,9 @@ def ingest() -> dict:
         result = collection.bulk_write(operations, ordered=False)
         indexed += result.upserted_count + result.modified_count
 
+    # Remove only obsolete trailing chunks for pages fetched and refreshed successfully.
+    # Failed or undiscovered pages are left untouched.
+    stale_chunks_deleted = remove_stale_chunks(collection, page_chunk_counts)
     index_status = ensure_vector_index(dimensions)
     index_ready = wait_for_vector_index()
     return {
@@ -341,6 +358,7 @@ def ingest() -> dict:
         "pages_failed": failed,
         "chunks_indexed": len(pending),
         "documents_inserted_or_updated": indexed,
+        "stale_chunks_deleted": stale_chunks_deleted,
         "vector_index": {**index_status, "queryable": index_ready},
     }
 
