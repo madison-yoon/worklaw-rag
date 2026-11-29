@@ -14,7 +14,7 @@ from app.rag import answer, ingest, retrieve, store, vector_index_status
 app = FastAPI(
     title="Python Docs RAG",
     description="Python 공식 문서를 MongoDB Atlas Vector Search로 검색하고 근거 기반 답변을 제공합니다.",
-    version="2.0.0",
+    version="2.1.0",
 )
 static = Path(__file__).resolve().parent.parent / "static"
 app.mount("/static", StaticFiles(directory=static), name="static")
@@ -32,33 +32,45 @@ def home():
 
 @app.get("/api/health")
 def health():
+    configuration = {
+        "mongodb_uri_configured": bool(settings.mongodb_uri),
+        "openai_api_key_configured": bool(settings.api_key),
+        "embedding_model": settings.embedding_model,
+        "llm_model": settings.llm_model,
+        "vector_index": settings.vector_index,
+    }
     try:
         collection = store()
         collection.database.client.admin.command("ping")
         count = collection.count_documents({})
         index = vector_index_status()
         index_ready = bool(index and index.get("queryable"))
+        database_ready = count > 0
+        ready = bool(database_ready and index_ready and settings.api_key)
         return {
-            "status": "ok" if index_ready else "degraded",
+            "status": "ready" if ready else "degraded",
             "vector_db": "MongoDB Atlas Vector Search",
             "vector_db_connected": True,
             "indexed_chunks": count,
             "vector_index": settings.vector_index,
             "vector_index_ready": index_ready,
-            "api_key_configured": bool(settings.api_key),
-            "ready": bool(count and index_ready and settings.api_key),
+            "openai_api_configured": bool(settings.api_key),
+            "ready": ready,
+            "configuration": configuration,
         }
     except Exception as exc:
         return {
-            "status": "error",
+            "status": "unavailable",
             "vector_db": "MongoDB Atlas Vector Search",
             "vector_db_connected": False,
             "indexed_chunks": 0,
             "vector_index": settings.vector_index,
             "vector_index_ready": False,
-            "api_key_configured": bool(settings.api_key),
+            "openai_api_configured": bool(settings.api_key),
             "ready": False,
-            "error": str(exc),
+            "configuration": configuration,
+            # Do not expose connection strings or provider exception details.
+            "error": type(exc).__name__,
         }
 
 
@@ -67,9 +79,29 @@ def run_ingest():
     try:
         return ingest()
     except (PyMongoError, requests.RequestException) as exc:
-        raise HTTPException(status_code=502, detail=f"수집·MongoDB 색인 실패: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"공식 문서 수집 또는 MongoDB 색인에 실패했습니다. ({type(exc).__name__})",
+        ) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"수집·색인 실패: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"문서 수집·색인에 실패했습니다. ({type(exc).__name__})",
+        ) from exc
+
+
+def source_payload(hit: dict, index: int) -> dict:
+    return {
+        "citation": index + 1,
+        "title": hit.get("title") or "제목 없는 문서",
+        "url": hit["url"],
+        "score": round(float(hit.get("score", 0.0)), 4),
+        "vector_score": round(float(hit.get("vector_score", 0.0)), 4),
+        "keyword_score": round(float(hit.get("keyword_score", 0.0)), 4),
+        "rank": int(hit.get("rank", index + 1)),
+        "chunk": hit.get("chunk"),
+        "excerpt": str(hit.get("text") or "")[:360],
+    }
 
 
 @app.post("/api/ask")
@@ -79,31 +111,56 @@ def ask(body: AskRequest):
         if not hits:
             raise HTTPException(
                 status_code=404,
-                detail="검색할 문서가 없습니다. MongoDB 연결과 문서 수집 상태를 확인한 뒤 수집을 실행하세요.",
+                detail="검색할 문서가 없습니다. MongoDB 연결과 공식 문서 색인 상태를 확인하세요.",
             )
-        generated = answer(body.question, hits)
+
+        sources = [source_payload(hit, index) for index, hit in enumerate(hits)]
+        candidate_count = max((int(hit.get("candidate_count", 0)) for hit in hits), default=0)
+
+        generated = None
+        generation_status = "completed"
+        generation_message = None
+        try:
+            generated = answer(body.question, hits)
+        except AuthenticationError:
+            generation_status = "unavailable"
+            generation_message = "검색은 완료했지만 OpenAI 인증에 실패했습니다. OPENAI_API_KEY를 확인하세요."
+        except RateLimitError:
+            generation_status = "unavailable"
+            generation_message = "검색은 완료했지만 OpenAI 사용 한도 또는 결제 한도 때문에 답변을 생성하지 못했습니다."
+        except APIConnectionError:
+            generation_status = "unavailable"
+            generation_message = "검색은 완료했지만 OpenAI API에 연결하지 못했습니다."
+        except APIStatusError as exc:
+            generation_status = "unavailable"
+            generation_message = f"검색은 완료했지만 OpenAI API가 요청을 처리하지 못했습니다. (HTTP {exc.status_code})"
+        except RuntimeError as exc:
+            generation_status = "unavailable"
+            generation_message = str(exc) if "OPENAI_API_KEY" in str(exc) else "검색은 완료했지만 답변 생성 단계에서 오류가 발생했습니다."
+        except Exception:
+            generation_status = "unavailable"
+            generation_message = "검색은 완료했지만 답변 생성 단계에서 예상하지 못한 오류가 발생했습니다."
+
         return {
             "answer": generated,
-            "sources": [
-                {
-                    "title": hit["title"],
-                    "url": hit["url"],
-                    "score": round(float(hit["score"]), 4),
-                    "chunk": hit["chunk"],
-                    "excerpt": hit["text"][:240],
-                }
-                for hit in hits
-            ],
+            "generation_status": generation_status,
+            "generation_message": generation_message,
+            "sources": sources,
+            "retrieval": {
+                "candidate_count": candidate_count,
+                "reranked_count": len(hits),
+                "strategy": "MongoDB Atlas Vector Search + keyword reranking",
+            },
         }
     except HTTPException:
         raise
-    except AuthenticationError as exc:
-        raise HTTPException(status_code=502, detail="OpenAI API 인증에 실패했습니다. OPENAI_API_KEY를 확인하세요.") from exc
-    except RateLimitError as exc:
-        raise HTTPException(status_code=502, detail="OpenAI API 사용 한도 또는 결제 한도를 확인하세요.") from exc
-    except (APIConnectionError, APIStatusError) as exc:
-        raise HTTPException(status_code=502, detail=f"OpenAI API 요청 실패: {exc}") from exc
     except PyMongoError as exc:
-        raise HTTPException(status_code=502, detail=f"MongoDB Vector Search 실패: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"MongoDB Atlas Vector Search에 실패했습니다. ({type(exc).__name__})",
+        ) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"질의 처리 실패: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"질의 검색 단계에서 오류가 발생했습니다. ({type(exc).__name__})",
+        ) from exc

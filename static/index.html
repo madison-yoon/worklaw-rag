@@ -1,1 +1,137 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Python Docs RAG</title><link rel="stylesheet" href="/static/style.css"></head><body><main class="shell"><header><small>DOCUMENT-BASED AI</small><h1>Python Docs <i>RAG</i></h1><p>Python 공식 문서를 검색하고 근거를 확인하는 기술 Q&A</p></header><section class="status"><span id="status">색인 상태 확인 중</span><button id="ingest" class="light">공식 문서 수집 및 색인</button></section><section class="panel"><label for="question">무엇이 궁금한가요?</label><textarea id="question" placeholder="예: generator와 iterator의 차이는 무엇인가요?"></textarea><div class="actions"><span>답변은 검색된 문서에 근거합니다.</span><button id="ask">질문하기 ↗</button></div></section><section id="result" class="result" aria-live="polite"></section><footer>Python 공식 문서 기반 · 답변과 원문을 함께 확인하세요.</footer></main><script src="/static/app.js"></script></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <meta name="description" content="Python 공식 문서를 MongoDB Atlas Vector Search로 검색하고 OpenAI로 근거 기반 답변을 생성하는 문서 RAG 서비스">
+  <title>Python Docs RAG</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="서비스 정보">
+      <a class="brand" href="/" aria-label="Python Docs RAG 홈">
+        <span class="brand-mark">P<span>.</span></span>
+        <span class="brand-copy"><strong>DOCS<span>LAB</span></strong><small>DOCUMENT INTELLIGENCE</small></span>
+      </a>
+
+      <div class="sidebar-section">
+        <p class="eyebrow">KNOWLEDGE BASE</p>
+        <div class="collection-card">
+          <div class="collection-icon">Py</div>
+          <div class="collection-copy">
+            <strong>Python 공식 문서</strong>
+            <span>docs.python.org</span>
+          </div>
+          <span class="live-dot" id="collection-dot" aria-label="연결 상태"></span>
+        </div>
+        <div class="collection-stats">
+          <div><strong id="chunk-count">—</strong><span>색인 청크</span></div>
+          <div><strong id="index-state">확인 중</strong><span>벡터 인덱스</span></div>
+        </div>
+      </div>
+
+      <div class="sidebar-section pipeline-section">
+        <p class="eyebrow">RETRIEVAL PIPELINE</p>
+        <ol class="pipeline">
+          <li><span class="pipeline-number">01</span><span><strong>질문 임베딩</strong><small>Multilingual MiniLM · 384d</small></span></li>
+          <li><span class="pipeline-number">02</span><span><strong>벡터 검색</strong><small>MongoDB Atlas Vector Search</small></span></li>
+          <li><span class="pipeline-number">03</span><span><strong>키워드 재순위화</strong><small>Vector + lexical score</small></span></li>
+          <li><span class="pipeline-number">04</span><span><strong>근거 기반 생성</strong><small>OpenAI API</small></span></li>
+        </ol>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="sidebar-rule"></div>
+        <p>검색된 원문을 바탕으로 답변합니다. 검색 결과와 생성 답변은 별도로 표시됩니다.</p>
+        <a href="https://docs.python.org/3/" target="_blank" rel="noopener noreferrer">Python 문서 바로가기 ↗</a>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>WORKSPACE</span><span class="breadcrumb-divider">/</span><strong>DOCUMENT Q&A</strong></div>
+        <div class="connection-status" id="connection-status" data-state="loading">
+          <span class="status-indicator"></span>
+          <span id="status-text">MongoDB Atlas 연결 확인 중</span>
+        </div>
+      </header>
+
+      <div class="content-wrap">
+        <section class="page-heading">
+          <div class="heading-copy">
+            <p class="eyebrow accent">DOCUMENT-BASED AI</p>
+            <h1>Python Docs <span>RAG</span></h1>
+            <p>공식 문서에서 답을 찾고, 근거가 된 원문까지 확인하세요.</p>
+          </div>
+          <button id="ingest" class="ingest-button" type="button">
+            <span class="button-icon">↻</span>
+            <span>문서 수집 및 색인</span>
+          </button>
+        </section>
+
+        <section class="query-card" aria-labelledby="query-title">
+          <div class="query-card-heading">
+            <div>
+              <p class="eyebrow">ASK THE DOCUMENTS</p>
+              <h2 id="query-title">무엇을 알고 싶으신가요?</h2>
+            </div>
+            <span class="query-limit">PYTHON 3 DOCUMENTATION</span>
+          </div>
+          <form id="ask-form">
+            <label class="visually-hidden" for="question">질문</label>
+            <textarea id="question" name="question" maxlength="1000" rows="3" placeholder="Python 공식 문서에 관해 질문하세요. 예: generator와 iterator는 어떤 차이가 있나요?" required></textarea>
+            <div class="query-footer">
+              <span class="query-hint">검색 결과를 재순위화한 뒤, 확인된 근거를 사용해 답변합니다.</span>
+              <button id="ask" class="ask-button" type="submit">
+                <span>문서 검색하기</span><span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section id="workspace" class="workspace" hidden aria-live="polite">
+          <div class="result-toolbar">
+            <div>
+              <p class="eyebrow">SEARCH RESULT</p>
+              <h2>검색 결과</h2>
+            </div>
+            <p id="retrieval-meta" class="retrieval-meta"></p>
+          </div>
+
+          <article class="answer-card">
+            <div class="result-card-heading">
+              <div class="result-icon">AI</div>
+              <div><p class="eyebrow">GENERATED RESPONSE</p><h3>답변</h3></div>
+              <span id="generation-badge" class="result-badge">답변 생성 중</span>
+            </div>
+            <div id="generation-message" class="generation-message" hidden></div>
+            <div id="answer-content" class="answer-content"></div>
+          </article>
+
+          <section class="sources-section" aria-labelledby="sources-title">
+            <div class="sources-heading">
+              <div><p class="eyebrow">RETRIEVED DOCUMENTS</p><h3 id="sources-title">검색 근거</h3></div>
+              <span id="source-count" class="source-count">0개 문서</span>
+            </div>
+            <div id="sources-list" class="sources-list"></div>
+          </section>
+        </section>
+
+        <section id="empty-state" class="empty-state">
+          <div class="empty-symbol"><span>⌕</span></div>
+          <h2>문서에 질문해 보세요</h2>
+          <p>입력한 질문을 임베딩하고 MongoDB Atlas에서 관련 문서를 찾습니다.<br>검색 근거가 확보된 경우에만 AI 답변 생성을 요청합니다.</p>
+        </section>
+
+        <footer class="page-footer">
+          <span>PYTHON DOCUMENTATION RAG</span>
+          <span>MongoDB Atlas · Sentence Transformers · OpenAI</span>
+        </footer>
+      </div>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
