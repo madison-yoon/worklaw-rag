@@ -153,3 +153,41 @@ def test_source_limit_is_applied_after_hybrid_scoring():
 
     assert len(ranked) == 2
     assert all("async" in hit["text"].lower() for hit in ranked)
+
+
+def test_stale_chunk_cleanup_targets_only_refreshed_page_tails():
+    from types import SimpleNamespace
+    from app.rag import remove_stale_chunks
+
+    class FakeCollection:
+        def __init__(self):
+            self.filters = []
+
+        def delete_many(self, query):
+            self.filters.append(query)
+            return SimpleNamespace(deleted_count=2)
+
+    collection = FakeCollection()
+    deleted = remove_stale_chunks(
+        collection,
+        {
+            "https://docs.python.org/3/a.html": 4,
+            "https://docs.python.org/3/b.html": 2,
+        },
+    )
+
+    assert deleted == 4
+    assert collection.filters == [
+        {"url": "https://docs.python.org/3/a.html", "chunk": {"$gte": 4}},
+        {"url": "https://docs.python.org/3/b.html", "chunk": {"$gte": 2}},
+    ]
+
+
+def test_stale_chunk_cleanup_does_not_delete_when_no_page_was_refreshed():
+    from app.rag import remove_stale_chunks
+
+    class FakeCollection:
+        def delete_many(self, query):
+            raise AssertionError("No page should be deleted")
+
+    assert remove_stale_chunks(FakeCollection(), {}) == 0
