@@ -17,8 +17,11 @@ async def lifespan(application: FastAPI):
     """외부 클라이언트 수명을 앱 수명에 맞춘다."""
     store()  # MongoDB 연결을 시작할 때 한 번만 연다.
     yield
+    import app.rag as rag
     client = store().database.client
     client.close()
+    rag._mongo_client = None
+    rag._collection = None
 
 
 app = FastAPI(
@@ -61,6 +64,17 @@ def document_event(event: DocumentEvent):
         upsert=True,
     )
     return {"action": "upsert", "id": event.id, "indexed": True}
+
+
+@app.get("/api/documents")
+def list_documents(limit: int = 10):
+    """MongoDB Atlas에 저장된 문서와 벡터 존재 여부를 조회한다."""
+    collection = store()
+    docs = list(collection.find({}, {"_id": 1, "title": 1, "url": 1, "chunk": 1}).limit(limit))
+    for doc in docs:
+        doc["has_vector"] = bool(collection.find_one({"_id": doc["_id"]}, {"embedding": 1}).get("embedding"))
+        doc["_id"] = str(doc["_id"])
+    return {"count": collection.count_documents({}), "documents": docs}
 
 
 @app.get("/api/evaluation")

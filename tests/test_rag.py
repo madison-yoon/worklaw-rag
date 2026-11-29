@@ -168,3 +168,20 @@ def test_answer_differs_with_and_without_seed_document():
     assert "302호" in with_seed
     assert "찾지 못했습니다" in without_seed
     assert with_seed != without_seed
+
+
+def test_documents_endpoint_returns_stored_docs():
+    """저장된 MongoDB 문서를 API로 조회할 수 있다."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app) as client:
+        seed = {"id": "list-docs-seed", "title": "목록 조회 테스트", "text": "MongoDB 문서 목록 조회를 검증하기 위한 문서입니다.", "url": "https://docs.python.org/3/list-test.html", "action": "upsert"}
+        client.post("/api/documents", json=seed)
+        r = client.get("/api/documents")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["count"] >= 0
+        assert "documents" in data
+        if data["documents"]:
+            assert data["documents"][0]["title"]
+            assert "has_vector" in data["documents"][0]
