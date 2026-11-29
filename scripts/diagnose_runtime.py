@@ -21,7 +21,7 @@ def check_local_server(base_url: str = "http://127.0.0.1:8000") -> int:
         return 1
 
     html = index_path.read_text(encoding="utf-8")
-    print(f"Local UI marker   : {'OK' if 'DOCSLAB' in html and 'DOCUMENT Q&A' in html else 'MISMATCH'}")
+    print(f"Local UI marker   : {'OK' if 'DOCS<span>LAB</span>' in html and 'DOCUMENT Q&A' in html else 'MISMATCH'}")
 
     try:
         response = requests.get(f"{base_url.rstrip('/')}/api/version", timeout=3)
